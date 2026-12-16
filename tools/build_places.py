@@ -66,7 +66,7 @@ with open(src) as fh:
             lon, lat = point_of(f["geometry"])
         except Exception:
             continue
-        features.append((t, lon, lat, f["geometry"]["type"]))
+        features.append((t, lon, lat, f["geometry"]))
         if t.get("place") in PLACE and t.get("name"):
             kind, _ = PLACE[t["place"]]
             places.append((lon, lat, t["name"], kind))
@@ -89,9 +89,10 @@ def locality(lon, lat):
     return best
 
 rows, streets = [], {}
-for t, lon, lat, gtype in features:
+for t, lon, lat, geom in features:
     name = t.get("name")
     st = state_of(lon, lat)
+    gtype = geom["type"]
     if t.get("place") in PLACE and name:
         kind, rank = PLACE[t["place"]]
         rows.append((name, st, kind, lat, lon, rank))
@@ -100,7 +101,7 @@ for t, lon, lat, gtype in features:
     ctx = f"{sub}, {st}" if sub else st
     if "highway" in t and gtype in ("LineString", "MultiLineString"):
         if name:
-            streets.setdefault((name, ctx), []).append((lon, lat))
+            streets.setdefault((name, ctx), []).append(geom["coordinates"])
         continue
     if name and any(k in t for k in ("amenity", "tourism", "shop", "leisure")):
         kind, rank = poi_kind(t)
@@ -109,9 +110,24 @@ for t, lon, lat, gtype in features:
         continue
     if not drop_addresses and t.get("addr:housenumber") and t.get("addr:street"):
         rows.append((f"{t['addr:housenumber']} {short_street(t['addr:street'])}", ctx, "address", lat, lon, 8))
-for (name, ctx), pts in streets.items():
-    lon, lat = pts[len(pts) // 2]
-    rows.append((name, ctx, "street", lat, lon, 7))
+# Streets: a row every STREET_STEP_M along the way's geometry - NOT one row per street at its midpoint.
+# The midpoint of a long street (Mackenzie Street, Toowoomba) can sit hundreds of metres from any point of
+# the road, so the app's nearest-street lookup named a short side street instead while the rider drove it
+# (Ben, 17 Dec 2026, real drive). Dense rows keep every point of a street within ~STEP/2 of a row.
+STREET_STEP_M = 150.0
+for (name, ctx), coord_lists in streets.items():
+    for coords in coord_lists:
+        parts = coords if isinstance(coords[0], list) else [coords]  # MultiLineString vs LineString
+        for part in parts:
+            if len(part) < 2:
+                continue
+            g = shape({"type": "LineString", "coordinates": part})
+            mid = g.interpolate(0.5, normalized=True)
+            len_m = g.length * 111_320.0 * math.cos(math.radians(mid.y))
+            n = max(1, int(len_m / STREET_STEP_M))
+            for k in range(n + 1):
+                p = g.interpolate(k / n, normalized=True)
+                rows.append((name, ctx, "street", p.y, p.x, 7))
 
 if os.path.exists(out_db):
     os.remove(out_db)
