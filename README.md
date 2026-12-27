@@ -1,6 +1,6 @@
-# RideLink offline packs
+# KiloMesh offline packs
 
-Per-state offline downloads for the RideLink app, published as GitHub Release files:
+Per-state offline downloads for the RKiloMesh app, published as GitHub Release files:
 
 - `<state>-routing.zip`: Valhalla road-routing tiles (motorcycle routing, turn-by-turn). Cut from one Australia-wide build, so tiles on a state border are identical in both packs and routes run across borders when both are installed.
 - `<state>-map.pmtiles`: street map (OpenMapTiles schema, zoom 0 to 14) for MapLibre.
